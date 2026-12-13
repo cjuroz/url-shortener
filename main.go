@@ -16,4 +16,5 @@ func main() {
 	}
 
 	log.Println("Database initialized successfully")
+
 }
