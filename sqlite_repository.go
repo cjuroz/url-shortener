@@ -9,6 +9,9 @@ type SQLiteURLRepository struct {
 	db *sql.DB
 }
 
+// Compile-time check that SQLiteURLRepository implements URLRepository.
+var _ URLRepository = (*SQLiteURLRepository)(nil)
+
 func NewSQLiteURLRepository(db *sql.DB) *SQLiteURLRepository {
 	return &SQLiteURLRepository{db: db}
 }

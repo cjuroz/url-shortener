@@ -32,7 +32,7 @@ func setupTestRepository(t *testing.T) (*SQLiteURLRepository, *sql.DB) {
 	return repo, db
 }
 
-func TestURLRepository_Create(t *testing.T) {
+func TestSQLiteURLRepository_Create(t *testing.T) {
 	repo, db := setupTestRepository(t)
 	defer db.Close()
 
@@ -61,7 +61,7 @@ func TestURLRepository_Create(t *testing.T) {
 	}
 }
 
-func TestURLRepository_CreateDuplicateShortID(t *testing.T) {
+func TestSQLiteURLRepository_CreateDuplicateShortID(t *testing.T) {
 	repo, db := setupTestRepository(t)
 	defer db.Close()
 
@@ -80,7 +80,7 @@ func TestURLRepository_CreateDuplicateShortID(t *testing.T) {
 	}
 }
 
-func TestURLRepository_CreateEmptyOriginalURL(t *testing.T) {
+func TestSQLiteURLRepository_CreateAllowsEmptyOriginalURL(t *testing.T) {
 	repo, db := setupTestRepository(t)
 	defer db.Close()
 
