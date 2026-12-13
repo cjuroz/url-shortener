@@ -1,9 +1,57 @@
 package main
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
+
+type MockURLRepository struct {
+	createFunc func(url URL) error
+	getFunc    func(shortID string) (URL, error)
+	deleteFunc func(shortID string) error
+
+	createCalls int
+	getCalls    int
+	deleteCalls int
+
+	created      []URL
+	retrievedIDs []string
+	deletedIDs   []string
+}
+
+func (m *MockURLRepository) Create(url URL) error {
+	m.createCalls++
+	m.created = append(m.created, url)
+
+	if m.createFunc != nil {
+		return m.createFunc(url)
+	}
+
+	return nil
+}
+
+func (m *MockURLRepository) GetByShortID(shortID string) (URL, error) {
+	m.getCalls++
+	m.retrievedIDs = append(m.retrievedIDs, shortID)
+
+	if m.getFunc != nil {
+		return m.getFunc(shortID)
+	}
+
+	return URL{}, ErrURLNotFound
+}
+
+func (m *MockURLRepository) DeleteByShortID(shortID string) error {
+	m.deleteCalls++
+	m.deletedIDs = append(m.deletedIDs, shortID)
+
+	if m.deleteFunc != nil {
+		return m.deleteFunc(shortID)
+	}
+
+	return ErrURLNotFound
+}
 
 func TestValidateURL(t *testing.T) {
 	tests := []struct {
@@ -35,9 +83,6 @@ func TestValidateURL(t *testing.T) {
 }
 
 func TestGenerateShortID(t *testing.T) {
-	const shortIDLength = 6
-	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-
 	// Generate multiple IDs to test their format and length.
 	const numberOfIDs = 100
 
@@ -67,5 +112,247 @@ func TestGenerateShortID(t *testing.T) {
 		}
 
 		generatedIDs[id] = true
+	}
+}
+
+func TestCreateURL_Success(t *testing.T) {
+	repo := &MockURLRepository{}
+
+	service := NewURLService(repo)
+
+	result, err := service.CreateURL("https://example.com/path")
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if result.ShortID == "" {
+		t.Fatal("expected a generated short ID")
+	}
+
+	if result.OriginalURL != "https://example.com/path" {
+		t.Errorf("unexpected original URL: %s", result.OriginalURL)
+	}
+
+	if repo.createCalls != 1 {
+		t.Errorf("expected 1 repository call, got %d", repo.createCalls)
+	}
+}
+
+func TestCreateURL_NormalizesWhitespace(t *testing.T) {
+	repo := &MockURLRepository{}
+	service := NewURLService(repo)
+
+	result, err := service.CreateURL("  https://example.com/path  ")
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	const expectedURL = "https://example.com/path"
+
+	if result.OriginalURL != expectedURL {
+		t.Errorf("expected %q, got %q", expectedURL, result.OriginalURL)
+	}
+
+	if len(repo.created) != 1 {
+		t.Fatalf("expected 1 stored URL, got %d", len(repo.created))
+	}
+
+	if repo.created[0].OriginalURL != expectedURL {
+		t.Errorf("repository received %q, expected %q",
+			repo.created[0].OriginalURL, expectedURL)
+	}
+}
+
+func TestCreateURL_InvalidURL(t *testing.T) {
+	repo := &MockURLRepository{}
+	service := NewURLService(repo)
+
+	_, err := service.CreateURL("ftp://example.com")
+
+	if err == nil {
+		t.Fatal("expected validation error")
+	}
+
+	if repo.createCalls != 0 {
+		t.Errorf("expected repository not to be called, got %d calls", repo.createCalls)
+	}
+}
+
+func TestCreateURL_RetryOnConflict(t *testing.T) {
+	repo := &MockURLRepository{}
+	repo.createFunc = func(url URL) error {
+		if repo.createCalls == 1 {
+			return ErrShortIDConflict
+		}
+		return nil
+	}
+
+	service := NewURLService(repo)
+
+	result, err := service.CreateURL("https://example.com")
+
+	if err != nil {
+		t.Fatalf("expected successful retry, got %v", err)
+	}
+
+	if result.ShortID == "" {
+		t.Fatal("expected a generated short ID")
+	}
+
+	if repo.createCalls != 2 {
+		t.Errorf("expected 2 repository calls, got %d", repo.createCalls)
+	}
+
+	if repo.created[0].ShortID == repo.created[1].ShortID {
+		t.Error("expected a different short ID after collision")
+	}
+}
+
+func TestCreateURL_NonConflictError(t *testing.T) {
+	dbErr := errors.New("database unavailable")
+
+	repo := &MockURLRepository{
+		createFunc: func(url URL) error {
+			return dbErr
+		},
+	}
+
+	service := NewURLService(repo)
+
+	_, err := service.CreateURL("https://example.com")
+
+	if err == nil {
+		t.Fatal("expected database error")
+	}
+
+	if !errors.Is(err, dbErr) {
+		t.Errorf("expected wrapped database error, got %v", err)
+	}
+
+	if repo.createCalls != 1 {
+		t.Errorf("expected no retry, got %d calls", repo.createCalls)
+	}
+}
+
+func TestCreateURL_MaxRetriesExceeded(t *testing.T) {
+	repo := &MockURLRepository{
+		createFunc: func(url URL) error {
+			return ErrShortIDConflict
+		},
+	}
+
+	service := NewURLService(repo)
+
+	_, err := service.CreateURL("https://example.com")
+
+	if err == nil {
+		t.Fatal("expected error after exhausting retries")
+	}
+
+	if repo.createCalls != 5 {
+		t.Errorf("expected 5 repository calls, got %d", repo.createCalls)
+	}
+
+	if !strings.Contains(err.Error(), "after 5 attempts") {
+		t.Errorf("unexpected error message: %v", err)
+	}
+}
+
+func TestGetURL_Success(t *testing.T) {
+	expected := URL{
+		ShortID:     "abc123",
+		OriginalURL: "https://example.com",
+	}
+
+	repo := &MockURLRepository{
+		getFunc: func(shortID string) (URL, error) {
+			return expected, nil
+		},
+	}
+
+	service := NewURLService(repo)
+
+	result, err := service.GetURL("abc123")
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if result != expected {
+		t.Errorf("expected URL %+v, got %+v", expected, result)
+	}
+
+	if repo.getCalls != 1 {
+		t.Errorf("expected 1 repository call, got %d", repo.getCalls)
+	}
+
+	if repo.retrievedIDs[0] != "abc123" {
+		t.Errorf("expected short ID abc123, got %s", repo.retrievedIDs[0])
+	}
+}
+
+func TestGetURL_NotFound(t *testing.T) {
+	repo := &MockURLRepository{
+		getFunc: func(shortID string) (URL, error) {
+			return URL{}, ErrURLNotFound
+		},
+	}
+
+	service := NewURLService(repo)
+
+	_, err := service.GetURL("missing")
+
+	if !errors.Is(err, ErrURLNotFound) {
+		t.Errorf("expected ErrURLNotFound, got %v", err)
+	}
+
+	if repo.getCalls != 1 {
+		t.Errorf("expected 1 repository call, got %d", repo.getCalls)
+	}
+}
+
+func TestDeleteURL_Success(t *testing.T) {
+	repo := &MockURLRepository{
+		deleteFunc: func(shortID string) error {
+			return nil
+		},
+	}
+
+	service := NewURLService(repo)
+
+	err := service.DeleteURL("abc123")
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if repo.deleteCalls != 1 {
+		t.Errorf("expected 1 repository call, got %d", repo.deleteCalls)
+	}
+
+	if repo.deletedIDs[0] != "abc123" {
+		t.Errorf("expected short ID abc123, got %s", repo.deletedIDs[0])
+	}
+}
+
+func TestDeleteURL_NotFound(t *testing.T) {
+	repo := &MockURLRepository{
+		deleteFunc: func(shortID string) error {
+			return ErrURLNotFound
+		},
+	}
+
+	service := NewURLService(repo)
+
+	err := service.DeleteURL("missing")
+
+	if !errors.Is(err, ErrURLNotFound) {
+		t.Errorf("expected ErrURLNotFound, got %v", err)
+	}
+
+	if repo.deleteCalls != 1 {
+		t.Errorf("expected 1 repository call, got %d", repo.deleteCalls)
 	}
 }

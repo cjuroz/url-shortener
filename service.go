@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"math/big"
 	"net/url"
@@ -9,12 +10,19 @@ import (
 )
 
 const (
-	ShortIDLength = 6
+	shortIDLength = 6
 	charset       = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+)
+
+var (
+	ErrShortIDConflict = errors.New("short ID already exists")
+	ErrURLNotFound     = errors.New("URL not found")
 )
 
 type URLRepository interface {
 	Create(url URL) error
+	GetByShortID(shortID string) (URL, error)
+	DeleteByShortID(shortID string) error
 }
 
 type URLService struct {
@@ -26,6 +34,8 @@ func NewURLService(repo URLRepository) *URLService {
 }
 
 func (s *URLService) CreateURL(originalURL string) (URL, error) {
+	originalURL = strings.TrimSpace(originalURL)
+
 	if err := validateURL(originalURL); err != nil {
 		return URL{}, err
 	}
@@ -44,17 +54,28 @@ func (s *URLService) CreateURL(originalURL string) (URL, error) {
 		}
 
 		if err := s.repo.Create(url); err != nil {
+			if errors.Is(err, ErrShortIDConflict) {
+				continue
+			}
+
 			return URL{}, fmt.Errorf("save URL: %w", err)
-		} else {
-			return url, nil
 		}
+
+		return url, nil
 	}
 
 	return URL{}, fmt.Errorf("failed to generate a unique short ID after %d attempts", maxAttempts)
 }
 
+func (s *URLService) GetURL(shortID string) (URL, error) {
+	return s.repo.GetByShortID(shortID)
+}
+
+func (s *URLService) DeleteURL(shortID string) error {
+	return s.repo.DeleteByShortID(shortID)
+}
+
 func validateURL(rawURL string) error {
-	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
 		return fmt.Errorf("URL cannot be empty")
 	}
@@ -76,7 +97,7 @@ func validateURL(rawURL string) error {
 }
 
 func generateShortID() (string, error) {
-	bytes := make([]byte, ShortIDLength)
+	bytes := make([]byte, shortIDLength)
 
 	for i := range bytes {
 		randomByte, err := rand.Int(rand.Reader, big.NewInt(int64(len(charset))))

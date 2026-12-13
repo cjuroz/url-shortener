@@ -2,7 +2,11 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 type SQLiteURLRepository struct {
@@ -23,8 +27,65 @@ func (r *SQLiteURLRepository) Create(url URL) error {
 	`
 
 	if _, err := r.db.Exec(query, url.ShortID, url.OriginalURL); err != nil {
+		if isUniqueConstraintError(err) {
+			return fmt.Errorf("%w: %w", ErrShortIDConflict, err)
+		}
+
 		return fmt.Errorf("create URL: %w", err)
 	}
 
 	return nil
+}
+
+func (r *SQLiteURLRepository) GetByShortID(shortID string) (URL, error) {
+	query := `
+		SELECT short_id, original_url, created_at
+		FROM urls
+		WHERE short_id = ?
+	`
+	var url URL
+
+	if err := r.db.QueryRow(query, shortID).Scan(&url.ShortID, &url.OriginalURL, &url.CreatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return URL{}, ErrURLNotFound
+		}
+
+		return URL{}, fmt.Errorf("get URL by short ID: %w", err)
+	}
+
+	return url, nil
+}
+
+func (r *SQLiteURLRepository) DeleteByShortID(shortID string) error {
+	query := `
+		DELETE FROM urls
+		WHERE short_id = ?
+	`
+
+	result, err := r.db.Exec(query, shortID)
+	if err != nil {
+		return fmt.Errorf("delete URL: %w", err)
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("get affected rows: %w", err)
+	}
+
+	if rowsAffected == 0 {
+		return ErrURLNotFound
+	}
+
+	return nil
+}
+
+func isUniqueConstraintError(err error) bool {
+	var sqliteErr *sqlite.Error
+
+	if !errors.As(err, &sqliteErr) {
+		return false
+	}
+
+	return sqliteErr.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY ||
+		sqliteErr.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE
 }
