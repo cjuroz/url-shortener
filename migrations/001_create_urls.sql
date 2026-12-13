@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS urls (
+    short_id TEXT PRIMARY KEY,
+    original_url TEXT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME
+);
