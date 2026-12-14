@@ -20,10 +20,11 @@ var (
 	ErrShortIDConflict = errors.New("short ID already exists")
 	ErrURLNotFound     = errors.New("URL not found")
 	ErrURLExpired      = errors.New("URL already expired")
+	ErrInvalidURL      = errors.New("URL invalid format")
 )
 
 type URLRepository interface {
-	Create(url URL) error
+	Create(url URL) (URL, error)
 	GetByShortID(shortID string) (URL, error)
 	DeleteByShortID(shortID string) error
 }
@@ -44,7 +45,7 @@ func (s *URLService) CreateURL(originalURL string, expiresIn *time.Duration) (UR
 	originalURL = strings.TrimSpace(originalURL)
 
 	if err := validateURL(originalURL); err != nil {
-		return URL{}, err
+		return URL{}, fmt.Errorf("%w: %w", ErrInvalidURL, err)
 	}
 
 	var expiration time.Duration
@@ -80,7 +81,8 @@ func (s *URLService) CreateURL(originalURL string, expiresIn *time.Duration) (UR
 			ExpiresAt:   expiresAt,
 		}
 
-		if err := s.repo.Create(url); err != nil {
+		createdURL, err := s.repo.Create(url)
+		if err != nil {
 			if errors.Is(err, ErrShortIDConflict) {
 				continue
 			}
@@ -88,7 +90,7 @@ func (s *URLService) CreateURL(originalURL string, expiresIn *time.Duration) (UR
 			return URL{}, fmt.Errorf("save URL: %w", err)
 		}
 
-		return url, nil
+		return createdURL, nil
 	}
 
 	return URL{}, fmt.Errorf("failed to generate a unique short ID after %d attempts", maxAttempts)

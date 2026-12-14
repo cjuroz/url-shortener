@@ -8,7 +8,7 @@ import (
 )
 
 type MockURLRepository struct {
-	createFunc func(url URL) error
+	createFunc func(url URL) (URL, error)
 	getFunc    func(shortID string) (URL, error)
 	deleteFunc func(shortID string) error
 
@@ -21,7 +21,7 @@ type MockURLRepository struct {
 	deletedIDs   []string
 }
 
-func (m *MockURLRepository) Create(url URL) error {
+func (m *MockURLRepository) Create(url URL) (URL, error) {
 	m.createCalls++
 	m.created = append(m.created, url)
 
@@ -29,7 +29,7 @@ func (m *MockURLRepository) Create(url URL) error {
 		return m.createFunc(url)
 	}
 
-	return nil
+	return url, nil
 }
 
 func (m *MockURLRepository) GetByShortID(shortID string) (URL, error) {
@@ -183,11 +183,11 @@ func TestCreateURL_InvalidURL(t *testing.T) {
 
 func TestCreateURL_RetryOnConflict(t *testing.T) {
 	repo := &MockURLRepository{}
-	repo.createFunc = func(url URL) error {
+	repo.createFunc = func(url URL) (URL, error) {
 		if repo.createCalls == 1 {
-			return ErrShortIDConflict
+			return URL{}, ErrShortIDConflict
 		}
-		return nil
+		return url, nil
 	}
 
 	service := NewURLService(repo, defaultExpiration)
@@ -215,8 +215,8 @@ func TestCreateURL_NonConflictError(t *testing.T) {
 	dbErr := errors.New("database unavailable")
 
 	repo := &MockURLRepository{
-		createFunc: func(url URL) error {
-			return dbErr
+		createFunc: func(url URL) (URL, error) {
+			return URL{}, dbErr
 		},
 	}
 
@@ -239,8 +239,8 @@ func TestCreateURL_NonConflictError(t *testing.T) {
 
 func TestCreateURL_MaxRetriesExceeded(t *testing.T) {
 	repo := &MockURLRepository{
-		createFunc: func(url URL) error {
-			return ErrShortIDConflict
+		createFunc: func(url URL) (URL, error) {
+			return URL{}, ErrShortIDConflict
 		},
 	}
 

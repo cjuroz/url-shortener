@@ -1,6 +1,11 @@
 package main
 
-import "log"
+import (
+	"errors"
+	"log"
+	"net/http"
+	"time"
+)
 
 func main() {
 	db, err := connectDB()
@@ -17,4 +22,26 @@ func main() {
 
 	log.Println("Database initialized successfully")
 
+	const (
+		baseURL           = "http://localhost:8080"
+		port              = "8080"
+		defaultExpiration = 30 * 24 * time.Hour
+	)
+
+	h := NewHandler(NewURLService(NewSQLiteURLRepository(db), defaultExpiration), baseURL)
+
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	server := &http.Server{
+		Addr:    ":" + port,
+		Handler: mux,
+	}
+
+	log.Printf("Server listening on http://localhost:%s", port)
+
+	if err := server.ListenAndServe(); err != nil &&
+		!errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
 }

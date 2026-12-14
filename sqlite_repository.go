@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -20,21 +21,32 @@ func NewSQLiteURLRepository(db *sql.DB) *SQLiteURLRepository {
 	return &SQLiteURLRepository{db: db}
 }
 
-func (r *SQLiteURLRepository) Create(url URL) error {
+func (r *SQLiteURLRepository) Create(url URL) (URL, error) {
 	query := `
 		INSERT INTO urls (short_id, original_url, expires_at) 
 		VALUES (?,?,?)
+		RETURNING created_at
 	`
+	var expiresAt time.Time
 
-	if _, err := r.db.Exec(query, url.ShortID, url.OriginalURL, url.ExpiresAt); err != nil {
-		if isUniqueConstraintError(err) {
-			return fmt.Errorf("%w: %w", ErrShortIDConflict, err)
-		}
-
-		return fmt.Errorf("create URL: %w", err)
+	if url.ExpiresAt != nil {
+		expiresAt = url.ExpiresAt.UTC()
 	}
 
-	return nil
+	if err := r.db.QueryRow(
+		query,
+		url.ShortID,
+		url.OriginalURL,
+		expiresAt,
+	).Scan(&url.CreatedAt); err != nil {
+		if isUniqueConstraintError(err) {
+			return URL{}, fmt.Errorf("%w: %w", ErrShortIDConflict, err)
+		}
+
+		return URL{}, fmt.Errorf("create URL: %w", err)
+	}
+
+	return url, nil
 }
 
 func (r *SQLiteURLRepository) GetByShortID(shortID string) (URL, error) {

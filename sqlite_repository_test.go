@@ -45,9 +45,13 @@ func TestSQLiteURLRepository_Create(t *testing.T) {
 		OriginalURL: "https://example.com",
 	}
 
-	err := repo.Create(url)
+	created, err := repo.Create(url)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if created.CreatedAt.IsZero() {
+		t.Fatal("expected CreatedAt to be populated")
 	}
 
 	var originalURL string
@@ -74,11 +78,11 @@ func TestSQLiteURLRepository_CreateDuplicateShortID(t *testing.T) {
 		OriginalURL: "https://example.com",
 	}
 
-	if err := repo.Create(url); err != nil {
+	if _, err := repo.Create(url); err != nil {
 		t.Fatalf("first insertion failed: %v", err)
 	}
 
-	err := repo.Create(url)
+	_, err := repo.Create(url)
 	if !errors.Is(err, ErrShortIDConflict) {
 		t.Errorf("expected ErrShortIDConflict, got %v", err)
 	}
@@ -93,7 +97,7 @@ func TestSQLiteURLRepository_GetByShortID(t *testing.T) {
 		OriginalURL: "https://example.com/path?a=1",
 	}
 
-	if err := repo.Create(expected); err != nil {
+	if _, err := repo.Create(expected); err != nil {
 		t.Fatalf("failed to create URL: %v", err)
 	}
 
@@ -137,7 +141,7 @@ func TestSQLiteURLRepository_DeleteByShortID(t *testing.T) {
 		OriginalURL: "https://example.com",
 	}
 
-	if err := repo.Create(url); err != nil {
+	if _, err := repo.Create(url); err != nil {
 		t.Fatalf("failed to create URL: %v", err)
 	}
 
@@ -175,7 +179,7 @@ func TestSQLiteURLRepository_CreateWithExpiration(t *testing.T) {
 		ExpiresAt:   &expiresAt,
 	}
 
-	if err := repo.Create(expected); err != nil {
+	if _, err := repo.Create(expected); err != nil {
 		t.Fatalf("failed to create URL: %v", err)
 	}
 
@@ -204,7 +208,7 @@ func TestSQLiteURLRepository_CreateWithoutExpiration(t *testing.T) {
 		//ExpiresAt:   nil,
 	}
 
-	if err := repo.Create(expected); err != nil {
+	if _, err := repo.Create(expected); err != nil {
 		t.Fatalf("failed to create URL: %v", err)
 	}
 
