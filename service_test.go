@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 type MockURLRepository struct {
@@ -354,5 +355,155 @@ func TestDeleteURL_NotFound(t *testing.T) {
 
 	if repo.deleteCalls != 1 {
 		t.Errorf("expected 1 repository call, got %d", repo.deleteCalls)
+	}
+}
+
+func TestCreateURL_DefaultExpiration(t *testing.T) {
+	repo := &MockURLRepository{}
+	service := NewURLService(repo, defaultExpiration)
+
+	before := time.Now()
+
+	result, err := service.CreateURL("https://example.com", nil)
+
+	after := time.Now()
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if result.ExpiresAt == nil {
+		t.Fatal("expected expiration timestamp")
+	}
+
+	if result.ExpiresAt.Before(before.Add(defaultExpiration)) ||
+		result.ExpiresAt.After(after.Add(defaultExpiration)) {
+		t.Errorf("unexpected expiration timestamp: %v", result.ExpiresAt)
+	}
+}
+
+func TestCreateURL_CustomExpiration(t *testing.T) {
+	repo := &MockURLRepository{}
+	service := NewURLService(repo, defaultExpiration)
+
+	customExpiration := 7 * 24 * time.Hour
+
+	before := time.Now()
+
+	result, err := service.CreateURL("https://example.com", &customExpiration)
+
+	after := time.Now()
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if result.ExpiresAt == nil {
+		t.Fatal("expected expiration timestamp")
+	}
+
+	if result.ExpiresAt.Before(before.Add(customExpiration)) ||
+		result.ExpiresAt.After(after.Add(customExpiration)) {
+		t.Errorf("custom expiration was not applied correctly")
+	}
+}
+
+func TestCreateURL_NoExpiration(t *testing.T) {
+	repo := &MockURLRepository{}
+	service := NewURLService(repo, defaultExpiration)
+
+	var d0 time.Duration
+	result, err := service.CreateURL(
+		"https://example.com",
+		&d0,
+	)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if result.ExpiresAt != nil {
+		t.Errorf("expected nil expiration, got %v", result.ExpiresAt)
+	}
+}
+
+func TestCreateURL_NegativeExpiration(t *testing.T) {
+	repo := &MockURLRepository{}
+	service := NewURLService(repo, defaultExpiration)
+
+	var dnegative time.Duration = -time.Hour
+	_, err := service.CreateURL(
+		"https://example.com",
+		&dnegative,
+	)
+
+	if err == nil {
+		t.Fatal("expected error for negative expiration")
+	}
+
+	if repo.createCalls != 0 {
+		t.Errorf("repository should not be called")
+	}
+}
+
+func TestGetURL_Expired(t *testing.T) {
+	expiredAt := time.Now().Add(-time.Hour)
+
+	repo := &MockURLRepository{
+		getFunc: func(shortID string) (URL, error) {
+			return URL{
+				ShortID:     shortID,
+				OriginalURL: "https://example.com",
+				ExpiresAt:   &expiredAt,
+			}, nil
+		},
+		deleteFunc: func(shortID string) error {
+			return nil
+		},
+	}
+
+	service := NewURLService(repo, defaultExpiration)
+
+	_, err := service.GetURL("abc123")
+
+	if !errors.Is(err, ErrURLExpired) {
+		t.Errorf("expected ErrURLExpired, got %v", err)
+	}
+
+	if repo.deleteCalls != 1 {
+		t.Errorf("expected 1 deletion, got %d", repo.deleteCalls)
+	}
+
+	if repo.deletedIDs[0] != "abc123" {
+		t.Errorf("unexpected deleted ID: %s", repo.deletedIDs[0])
+	}
+}
+
+func TestGetURL_ExpiredDeleteFailure(t *testing.T) {
+	expiredAt := time.Now().Add(-time.Hour)
+	dbErr := errors.New("database unavailable")
+
+	repo := &MockURLRepository{
+		getFunc: func(shortID string) (URL, error) {
+			return URL{
+				ShortID:   shortID,
+				ExpiresAt: &expiredAt,
+			}, nil
+		},
+		deleteFunc: func(shortID string) error {
+			return dbErr
+		},
+	}
+
+	service := NewURLService(repo, defaultExpiration)
+
+	_, err := service.GetURL("abc123")
+
+	if !errors.Is(err, dbErr) {
+		t.Errorf("expected database error, got %v", err)
+	}
+
+	if errors.Is(err, ErrURLExpired) {
+		t.Error("should not report expiration as successfully handled")
 	}
 }

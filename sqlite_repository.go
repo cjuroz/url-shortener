@@ -47,16 +47,20 @@ func (r *SQLiteURLRepository) GetByShortID(shortID string) (URL, error) {
 	var expiresAt sql.NullTime
 
 	if err := r.db.QueryRow(query, shortID).Scan(
-		&url.ShortID, &url.OriginalURL, &url.CreatedAt, &expiresAt); err != nil {
+		&url.ShortID,
+		&url.OriginalURL,
+		&url.CreatedAt,
+		&expiresAt,
+	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return URL{}, ErrURLNotFound
 		}
 
-		if expiresAt.Valid {
-			url.ExpiresAt = &expiresAt.Time
-		}
-
 		return URL{}, fmt.Errorf("get URL by short ID: %w", err)
+	}
+
+	if expiresAt.Valid {
+		url.ExpiresAt = &expiresAt.Time
 	}
 
 	return url, nil

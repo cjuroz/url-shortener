@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -159,5 +160,60 @@ func TestSQLiteURLRepository_DeleteByShortIDNotFound(t *testing.T) {
 
 	if !errors.Is(err, ErrURLNotFound) {
 		t.Errorf("expected ErrURLNotFound, got %v", err)
+	}
+}
+
+func TestSQLiteURLRepository_CreateWithExpiration(t *testing.T) {
+	repo, db := setupTestRepository(t)
+	defer db.Close()
+
+	expiresAt := time.Now().Add(24 * time.Hour)
+
+	expected := URL{
+		ShortID:     "abc123",
+		OriginalURL: "https://example.com",
+		ExpiresAt:   &expiresAt,
+	}
+
+	if err := repo.Create(expected); err != nil {
+		t.Fatalf("failed to create URL: %v", err)
+	}
+
+	result, err := repo.GetByShortID(expected.ShortID)
+	if err != nil {
+		t.Fatalf("failed to retrieve URL: %v", err)
+	}
+
+	if result.ExpiresAt == nil {
+		t.Fatal("expected expiration timestamp")
+	}
+
+	if !result.ExpiresAt.Equal(expiresAt) {
+		t.Errorf("expected expiration %v, got %v",
+			expiresAt, result.ExpiresAt)
+	}
+}
+
+func TestSQLiteURLRepository_CreateWithoutExpiration(t *testing.T) {
+	repo, db := setupTestRepository(t)
+	defer db.Close()
+
+	expected := URL{
+		ShortID:     "abc123",
+		OriginalURL: "https://example.com",
+		//ExpiresAt:   nil,
+	}
+
+	if err := repo.Create(expected); err != nil {
+		t.Fatalf("failed to create URL: %v", err)
+	}
+
+	result, err := repo.GetByShortID(expected.ShortID)
+	if err != nil {
+		t.Fatalf("failed to retrieve URL: %v", err)
+	}
+
+	if result.ExpiresAt != nil {
+		t.Errorf("expected nil expiration, got %v", result.ExpiresAt)
 	}
 }
