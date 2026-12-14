@@ -118,9 +118,9 @@ func TestGenerateShortID(t *testing.T) {
 func TestCreateURL_Success(t *testing.T) {
 	repo := &MockURLRepository{}
 
-	service := NewURLService(repo)
+	service := NewURLService(repo, defaultExpiration)
 
-	result, err := service.CreateURL("https://example.com/path")
+	result, err := service.CreateURL("https://example.com/path", nil)
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -141,9 +141,9 @@ func TestCreateURL_Success(t *testing.T) {
 
 func TestCreateURL_NormalizesWhitespace(t *testing.T) {
 	repo := &MockURLRepository{}
-	service := NewURLService(repo)
+	service := NewURLService(repo, defaultExpiration)
 
-	result, err := service.CreateURL("  https://example.com/path  ")
+	result, err := service.CreateURL("  https://example.com/path  ", nil)
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -167,9 +167,9 @@ func TestCreateURL_NormalizesWhitespace(t *testing.T) {
 
 func TestCreateURL_InvalidURL(t *testing.T) {
 	repo := &MockURLRepository{}
-	service := NewURLService(repo)
+	service := NewURLService(repo, defaultExpiration)
 
-	_, err := service.CreateURL("ftp://example.com")
+	_, err := service.CreateURL("ftp://example.com", nil)
 
 	if err == nil {
 		t.Fatal("expected validation error")
@@ -189,9 +189,9 @@ func TestCreateURL_RetryOnConflict(t *testing.T) {
 		return nil
 	}
 
-	service := NewURLService(repo)
+	service := NewURLService(repo, defaultExpiration)
 
-	result, err := service.CreateURL("https://example.com")
+	result, err := service.CreateURL("https://example.com", nil)
 
 	if err != nil {
 		t.Fatalf("expected successful retry, got %v", err)
@@ -219,9 +219,9 @@ func TestCreateURL_NonConflictError(t *testing.T) {
 		},
 	}
 
-	service := NewURLService(repo)
+	service := NewURLService(repo, defaultExpiration)
 
-	_, err := service.CreateURL("https://example.com")
+	_, err := service.CreateURL("https://example.com", nil)
 
 	if err == nil {
 		t.Fatal("expected database error")
@@ -243,9 +243,9 @@ func TestCreateURL_MaxRetriesExceeded(t *testing.T) {
 		},
 	}
 
-	service := NewURLService(repo)
+	service := NewURLService(repo, defaultExpiration)
 
-	_, err := service.CreateURL("https://example.com")
+	_, err := service.CreateURL("https://example.com", nil)
 
 	if err == nil {
 		t.Fatal("expected error after exhausting retries")
@@ -272,7 +272,7 @@ func TestGetURL_Success(t *testing.T) {
 		},
 	}
 
-	service := NewURLService(repo)
+	service := NewURLService(repo, defaultExpiration)
 
 	result, err := service.GetURL("abc123")
 
@@ -300,7 +300,7 @@ func TestGetURL_NotFound(t *testing.T) {
 		},
 	}
 
-	service := NewURLService(repo)
+	service := NewURLService(repo, defaultExpiration)
 
 	_, err := service.GetURL("missing")
 
@@ -320,7 +320,7 @@ func TestDeleteURL_Success(t *testing.T) {
 		},
 	}
 
-	service := NewURLService(repo)
+	service := NewURLService(repo, defaultExpiration)
 
 	err := service.DeleteURL("abc123")
 
@@ -344,7 +344,7 @@ func TestDeleteURL_NotFound(t *testing.T) {
 		},
 	}
 
-	service := NewURLService(repo)
+	service := NewURLService(repo, defaultExpiration)
 
 	err := service.DeleteURL("missing")
 

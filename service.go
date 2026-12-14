@@ -7,16 +7,19 @@ import (
 	"math/big"
 	"net/url"
 	"strings"
+	"time"
 )
 
 const (
-	shortIDLength = 6
-	charset       = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	shortIDLength     = 6
+	charset           = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	defaultExpiration = 30 * 24 * time.Hour
 )
 
 var (
 	ErrShortIDConflict = errors.New("short ID already exists")
 	ErrURLNotFound     = errors.New("URL not found")
+	ErrURLExpired      = errors.New("URL already expired")
 )
 
 type URLRepository interface {
@@ -26,18 +29,41 @@ type URLRepository interface {
 }
 
 type URLService struct {
-	repo URLRepository
+	repo              URLRepository
+	defaultExpiration time.Duration
 }
 
-func NewURLService(repo URLRepository) *URLService {
-	return &URLService{repo: repo}
+func NewURLService(repo URLRepository, defaultExpiration time.Duration) *URLService {
+	return &URLService{
+		repo:              repo,
+		defaultExpiration: defaultExpiration,
+	}
 }
 
-func (s *URLService) CreateURL(originalURL string) (URL, error) {
+func (s *URLService) CreateURL(originalURL string, expiresIn *time.Duration) (URL, error) {
 	originalURL = strings.TrimSpace(originalURL)
 
 	if err := validateURL(originalURL); err != nil {
 		return URL{}, err
+	}
+
+	var expiration time.Duration
+
+	if expiresIn == nil {
+		expiration = s.defaultExpiration
+	} else {
+		expiration = *expiresIn
+	}
+
+	if expiration < 0 {
+		return URL{}, errors.New("expiration cannot be negative")
+	}
+
+	var expiresAt *time.Time
+
+	if expiration > 0 {
+		expiry := time.Now().Add(expiration)
+		expiresAt = &expiry
 	}
 
 	const maxAttempts = 5
@@ -51,6 +77,7 @@ func (s *URLService) CreateURL(originalURL string) (URL, error) {
 		url := URL{
 			ShortID:     shortID,
 			OriginalURL: originalURL,
+			ExpiresAt:   expiresAt,
 		}
 
 		if err := s.repo.Create(url); err != nil {
@@ -68,7 +95,20 @@ func (s *URLService) CreateURL(originalURL string) (URL, error) {
 }
 
 func (s *URLService) GetURL(shortID string) (URL, error) {
-	return s.repo.GetByShortID(shortID)
+	url, err := s.repo.GetByShortID(shortID)
+	if err != nil {
+		return URL{}, err
+	}
+
+	if url.ExpiresAt != nil && !time.Now().Before(*url.ExpiresAt) {
+		if err := s.repo.DeleteByShortID(shortID); err != nil {
+			return URL{}, fmt.Errorf("delete expired URL: %w", err)
+		}
+
+		return URL{}, ErrURLExpired
+	}
+
+	return url, err
 }
 
 func (s *URLService) DeleteURL(shortID string) error {

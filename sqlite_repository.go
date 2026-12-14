@@ -22,11 +22,11 @@ func NewSQLiteURLRepository(db *sql.DB) *SQLiteURLRepository {
 
 func (r *SQLiteURLRepository) Create(url URL) error {
 	query := `
-		INSERT INTO urls (short_id, original_url) 
-		VALUES (?,?)
+		INSERT INTO urls (short_id, original_url, expires_at) 
+		VALUES (?,?,?)
 	`
 
-	if _, err := r.db.Exec(query, url.ShortID, url.OriginalURL); err != nil {
+	if _, err := r.db.Exec(query, url.ShortID, url.OriginalURL, url.ExpiresAt); err != nil {
 		if isUniqueConstraintError(err) {
 			return fmt.Errorf("%w: %w", ErrShortIDConflict, err)
 		}
@@ -39,15 +39,21 @@ func (r *SQLiteURLRepository) Create(url URL) error {
 
 func (r *SQLiteURLRepository) GetByShortID(shortID string) (URL, error) {
 	query := `
-		SELECT short_id, original_url, created_at
+		SELECT short_id, original_url, created_at, expires_at
 		FROM urls
 		WHERE short_id = ?
 	`
 	var url URL
+	var expiresAt sql.NullTime
 
-	if err := r.db.QueryRow(query, shortID).Scan(&url.ShortID, &url.OriginalURL, &url.CreatedAt); err != nil {
+	if err := r.db.QueryRow(query, shortID).Scan(
+		&url.ShortID, &url.OriginalURL, &url.CreatedAt, &expiresAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return URL{}, ErrURLNotFound
+		}
+
+		if expiresAt.Valid {
+			url.ExpiresAt = &expiresAt.Time
 		}
 
 		return URL{}, fmt.Errorf("get URL by short ID: %w", err)
