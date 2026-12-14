@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -27,7 +26,7 @@ func (r *SQLiteURLRepository) Create(url URL) (URL, error) {
 		VALUES (?,?,?)
 		RETURNING created_at
 	`
-	var expiresAt time.Time
+	var expiresAt any
 
 	if url.ExpiresAt != nil {
 		expiresAt = url.ExpiresAt.UTC()

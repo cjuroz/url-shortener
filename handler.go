@@ -8,6 +8,8 @@ import (
 	"time"
 )
 
+const maxExpirationSeconds int64 = (1<<63 - 1) / int64(time.Second)
+
 type createURLRequest struct {
 	URL       string `json:"url"`
 	ExpiresIn *int64 `json:"expires_in"`
@@ -57,19 +59,20 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 func (h *Handler) createURL(w http.ResponseWriter, r *http.Request) {
 	var req createURLRequest
 
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	if err := decoder.Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON request")
 		return
 	}
 
 	// Reject additional JSON values after the first object.
 	var extra any
-	if err := json.NewDecoder(r.Body).Decode(&extra); err != io.EOF {
+	if err := decoder.Decode(&extra); err != io.EOF {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request must contain a single JSON object")
 		return
 	}
 
-	var duration time.Duration
+	var expiresIn *time.Duration
 
 	if req.ExpiresIn != nil {
 		if *req.ExpiresIn < 0 {
@@ -77,10 +80,16 @@ func (h *Handler) createURL(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		duration = time.Duration(*req.ExpiresIn) * time.Second
+		if *req.ExpiresIn > maxExpirationSeconds {
+			writeError(w, http.StatusBadRequest, "invalid_expiration", "Expiration exceeds maximum supported duration")
+			return
+		}
+
+		duration := time.Duration(*req.ExpiresIn) * time.Second
+		expiresIn = &duration
 	}
 
-	u, err := h.service.CreateURL(req.URL, &duration)
+	u, err := h.service.CreateURL(req.URL, expiresIn)
 	if err != nil {
 		if errors.Is(err, ErrInvalidURL) {
 			writeError(w, http.StatusBadRequest, "invalid_url", "The provided URL is invalid")

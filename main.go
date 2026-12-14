@@ -2,46 +2,58 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"time"
 )
 
+const (
+	serverAddress        = ":8080"
+	serverBaseURL        = "http://localhost:8080"
+	urlDefaultExpiration = 30 * 24 * time.Hour
+)
+
 func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
 	db, err := connectDB()
 	if err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("connect database: %w", err)
 	}
 	defer db.Close()
 
 	log.Println("Database connected successfully")
 
 	if err := initializeDB(db); err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("initialize database: %w", err)
 	}
 
 	log.Println("Database initialized successfully")
 
-	const (
-		baseURL           = "http://localhost:8080"
-		port              = "8080"
-		defaultExpiration = 30 * 24 * time.Hour
-	)
-
-	h := NewHandler(NewURLService(NewSQLiteURLRepository(db), defaultExpiration), baseURL)
+	repository := NewSQLiteURLRepository(db)
+	service := NewURLService(repository, urlDefaultExpiration)
+	handler := NewHandler(service, serverBaseURL)
 
 	mux := http.NewServeMux()
-	h.RegisterRoutes(mux)
+	handler.RegisterRoutes(mux)
 
 	server := &http.Server{
-		Addr:    ":" + port,
-		Handler: mux,
+		Addr:              serverAddress,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	log.Printf("Server listening on http://localhost:%s", port)
+	log.Printf("Server listening on %s", serverBaseURL)
 
 	if err := server.ListenAndServe(); err != nil &&
 		!errors.Is(err, http.ErrServerClosed) {
-		log.Fatal(err)
+		return fmt.Errorf("serve HTTP: %w", err)
 	}
+
+	return nil
 }
